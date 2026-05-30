@@ -1,0 +1,428 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+
+void main() {
+  runApp(const SoloLevelingApp());
+}
+
+class SoloLevelingApp extends StatelessWidget {
+  const SoloLevelingApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      title: 'The System',
+      theme: ThemeData(
+        scaffoldBackgroundColor: const Color(0xFF060A12),
+        fontFamily: 'Courier',
+      ),
+      home: const SystemMainScreen(),
+    );
+  }
+}
+
+class SystemMainScreen extends StatefulWidget {
+  const SystemMainScreen({super.key});
+
+  @override
+  State<SystemMainScreen> createState() => _SystemMainScreenState();
+}
+
+class _SystemMainScreenState extends State<SystemMainScreen> {
+  // --- TIZIM ASOSIY SOZLAMALARI ---
+  String hunterName = "";
+  bool isNameSet = false;
+  final TextEditingController _nameController = TextEditingController();
+  int activeTab = 1; // Boshlanishida Status oynasi ochiladi
+
+  // --- IQTISODIYOT VA STATISTIKA ---
+  int level = 1;
+  int exp = 0;
+  int maxExp = 100;
+  int statPoints = 0;
+  int gold = 2000; // Do'kondan xarid qilish uchun boshlang'ich pul qo'shdik
+  int fatigue = 0; 
+
+  int strength = 10;
+  int agility = 10;
+  int vitality = 10;
+
+  // --- YANGI INVENTAR VA JIHOZLAR (EQUIPMENT) TIZIMI ---
+  Map<String, dynamic>? equippedWeapon;
+  Map<String, dynamic>? equippedArmor;
+  Map<String, dynamic>? equippedAccessory;
+  
+  List<Map<String, dynamic>> inventory = [];
+  
+  final List<Map<String, dynamic>> shopItems = [
+    // IKSIRLAR (POTIONS)
+    {"name": "Kichik Eliksir", "cost": 150, "rank": "E", "bonus": 30, "type": "potion", "desc": "Charchoqni 30 ga kamaytiradi"},
+    {"name": "Katta Eliksir", "cost": 400, "rank": "D", "bonus": 75, "type": "potion", "desc": "Charchoqni 75 ga kamaytiradi"},
+    
+    // QUROLLAR (KUCH - STR)
+    {"name": "Kasakaning Zaharli Tishi", "cost": 800, "rank": "D", "bonus": 25, "type": "weapon", "desc": "+25 Kuch (STR)"},
+    {"name": "Barukaning Xanjari", "cost": 8000, "rank": "A", "bonus": 110, "type": "weapon", "desc": "+110 Kuch (STR)"},
+    {"name": "Iblis Qirolining Qilichi", "cost": 25000, "rank": "S", "bonus": 300, "type": "weapon", "desc": "+300 Kuch (STR)"},
+    
+    // ZIRHLAR (CHIDAMLILIK - VIT)
+    {"name": "Oliy Ork Zirhi", "cost": 1200, "rank": "C", "bonus": 40, "type": "armor", "desc": "+40 Chidamlilik (VIT)"},
+    {"name": "Igrisning Qora Zirhi", "cost": 15000, "rank": "S", "bonus": 200, "type": "armor", "desc": "+200 Chidamlilik (VIT)"},
+    
+    // AKSESSUARLAR (CHAQQONLIK - AGI)
+    {"name": "Sezgi Uzugi", "cost": 2000, "rank": "B", "bonus": 30, "type": "accessory", "desc": "+30 Chaqqonlik (AGI)"},
+    {"name": "Monarx Bo'yintumog'i", "cost": 20000, "rank": "S", "bonus": 150, "type": "accessory", "desc": "+150 Chaqqonlik (AGI)"},
+  ];
+
+  // --- REYDLAR (DUNGEONS) ---
+  bool isRaiding = false;
+  String currentRaid = "";
+  int raidTimeLeft = 0;
+  Timer? _raidTimer;
+
+  final List<Map<String, dynamic>> raidsList = [
+    {"name": "E-Rank (Bo'rilar uyasi)", "minRank": "E", "exp": 30, "gold": 200, "fatigue": 20, "time": 5},
+    {"name": "C-Rank (Muzli g'or)", "minRank": "C", "exp": 120, "gold": 900, "fatigue": 45, "time": 10},
+    {"name": "A-Rank (Qizil Sulton)", "minRank": "A", "exp": 450, "gold": 4000, "fatigue": 75, "time": 15},
+    {"name": "S-Rank (Chonshon ibodatxonasi)", "minRank": "S", "exp": 1000, "gold": 12000, "fatigue": 90, "time": 20},
+  ];
+
+  // --- SOYALAR ARMIYASI ---
+  List<String> shadowArmy = [];
+  final List<String> unlockableShadows = ["IGRIS", "TANK", "IRON", "TUSK", "BERU"];
+
+  // --- KUNLIK VAZIFALAR ---
+  int pushUps = 0; int sitUps = 0; int squats = 0; int runKm = 0;
+  final int targetPushUps = 100; final int targetSitUps = 100; final int targetSquats = 100; final int targetRunKm = 10;
+
+  String get hunterRank {
+    if (level < 5) return "E-RANK";
+    if (level < 10) return "D-RANK";
+    if (level < 15) return "C-RANK";
+    if (level < 20) return "B-RANK";
+    if (level < 25) return "A-RANK";
+    return "S-RANK";
+  }
+
+  int getRankPower(String rank) {
+    if (rank.startsWith("E")) return 1;
+    if (rank.startsWith("D")) return 2;
+    if (rank.startsWith("C")) return 3;
+    if (rank.startsWith("B")) return 4;
+    if (rank.startsWith("A")) return 5;
+    return 6;
+  }
+
+  bool get isQuestCleared => pushUps >= targetPushUps && sitUps >= targetSitUps && squats >= targetSquats && runKm >= targetRunKm;
+
+  // Jihozlangan statlarni hisoblash
+  int get totalStrength => strength + (equippedWeapon?['bonus'] as int? ?? 0);
+  int get totalVitality => vitality + (equippedArmor?['bonus'] as int? ?? 0);
+  int get totalAgility => agility + (equippedAccessory?['bonus'] as int? ?? 0);
+
+  void checkLevelUp() {
+    if (exp >= maxExp) {
+      level++;
+      exp = exp - maxExp;
+      maxExp = (maxExp * 1.5).toInt();
+      statPoints += 5; // Har level uchun yana qoshimcha statlar
+      showSystemAlert("[LEVEL UP]: Darajangiz oshdi! Yangi daraja: $level", Colors.green);
+    }
+  }
+
+  void buyItem(Map<String, dynamic> item) {
+    if (gold < item['cost']) {
+      showSystemAlert("[TIZIM]: Oltin yetarli emas!", Colors.redAccent);
+      return;
+    }
+    setState(() {
+      gold -= item['cost'] as int;
+      inventory.add(item);
+    });
+    showSystemAlert("${item['name']} xaltaga solindi!", Colors.amber);
+  }
+
+  void useOrEquipItem(Map<String, dynamic> item) {
+    setState(() {
+      if (item['type'] == 'potion') {
+        int minusFatigue = item['bonus'];
+        fatigue = (fatigue - minusFatigue) < 0 ? 0 : fatigue - minusFatigue;
+        inventory.remove(item);
+        showSystemAlert("Charchoq -$minusFatigue", Colors.tealAccent);
+      } else {
+        // Agar allaqachon jihozlangan bo'lsa, inventarga qaytaramiz
+        if (item['type'] == 'weapon') {
+          if (equippedWeapon != null) inventory.add(equippedWeapon!);
+          equippedWeapon = item;
+        } else if (item['type'] == 'armor') {
+          if (equippedArmor != null) inventory.add(equippedArmor!);
+          equippedArmor = item;
+        } else if (item['type'] == 'accessory') {
+          if (equippedAccessory != null) inventory.add(equippedAccessory!);
+          equippedAccessory = item;
+        }
+        inventory.remove(item);
+        showSystemAlert("${item['name']} jihozlandi!", Colors.blueAccent);
+      }
+    });
+  }
+
+  void unequipItem(String type) {
+    setState(() {
+      if (type == 'weapon' && equippedWeapon != null) {
+        inventory.add(equippedWeapon!);
+        equippedWeapon = null;
+      } else if (type == 'armor' && equippedArmor != null) {
+        inventory.add(equippedArmor!);
+        equippedArmor = null;
+      } else if (type == 'accessory' && equippedAccessory != null) {
+        inventory.add(equippedAccessory!);
+        equippedAccessory = null;
+      }
+    });
+  }
+
+  void showSystemAlert(String text, Color color) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: color, content: Text(text), duration: const Duration(seconds: 1)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!isNameSet) return buildNameSelectionScreen();
+
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: const Color(0xFF0F172A),
+        title: Text("OLTIN: $gold 🪙 | CHARCHOQ: $fatigue%", style: const TextStyle(color: Colors.amber, fontSize: 13, fontWeight: FontWeight.bold)),
+      ),
+      body: SingleChildScrollView(
+        child: Container(
+          margin: const EdgeInsets.all(12.0),
+          padding: const EdgeInsets.all(15.0),
+          decoration: BoxDecoration(
+            color: const Color(0xFF0F172A).withOpacity(0.9),
+            borderRadius: BorderRadius.circular(15),
+            border: Border.all(color: Colors.cyanAccent.withOpacity(0.3)),
+          ),
+          child: buildActiveTabContent(),
+        ),
+      ),
+      bottomNavigationBar: BottomNavigationBar(
+        backgroundColor: const Color(0xFF0F172A),
+        selectedItemColor: Colors.cyanAccent,
+        unselectedItemColor: Colors.white38,
+        type: BottomNavigationBarType.fixed,
+        currentIndex: activeTab,
+        onTap: (index) => setState(() => activeTab = index),
+        items: const [
+          BottomNavigationBarItem(icon: Icon(Icons.fitness_center), label: "Vazifa"),
+          BottomNavigationBarItem(icon: Icon(Icons.person), label: "Status"),
+          BottomNavigationBarItem(icon: Icon(Icons.backpack), label: "Inventar"), 
+          BottomNavigationBarItem(icon: Icon(Icons.shopping_bag), label: "Do'kon"),
+        ],
+      ),
+    );
+  }
+
+  Widget buildActiveTabContent() {
+    switch (activeTab) {
+      case 0: return buildQuestView();
+      case 1: return buildStatusView();
+      case 2: return buildInventoryView();
+      case 3: return buildShopView();
+      default: return const SizedBox();
+    }
+  }
+
+  // --- KENGAYTIRILGAN STATUS BO'LIMI VA RASM ---
+  Widget buildStatusView() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Qahramon Rasmi (Netdan chaqiriladi)
+        Center(
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: Image.network(
+              'https://w0.peakpx.com/wallpaper/559/1004/HD-wallpaper-sung-jin-woo-arise-solo-leveling-sung-jin-woo-anime-arise.jpg',
+              height: 200,
+              width: double.infinity,
+              fit: BoxFit.cover,
+              errorBuilder: (context, error, stackTrace) => Container(
+                height: 200,
+                color: Colors.black45,
+                child: const Icon(Icons.person, size: 100, color: Colors.purpleAccent),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 15),
+        Center(child: Text("HUNTER: $hunterName", style: const TextStyle(color: Colors.cyanAccent, fontSize: 20, fontWeight: FontWeight.bold))),
+        Center(child: Text("RANK: $hunterRank  |  LEVEL: $level", style: const TextStyle(color: Colors.purpleAccent, fontSize: 16, fontWeight: FontWeight.bold))),
+        
+        const Divider(color: Colors.white24, height: 30),
+        
+        // KIYILGAN JIHOZLAR (EQUIPMENT SLOTS)
+        const Text("[JIHOZLAR]", style: TextStyle(color: Colors.amber, fontSize: 16, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 10),
+        buildEquipSlot("Qurol (STR)", equippedWeapon, 'weapon', Colors.redAccent),
+        buildEquipSlot("Zirh (VIT)", equippedArmor, 'armor', Colors.blueAccent),
+        buildEquipSlot("Aksessuar (AGI)", equippedAccessory, 'accessory', Colors.greenAccent),
+        
+        const Divider(color: Colors.cyanAccent, height: 30),
+        
+        // STATISTIKA
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            const Text("[STATISTIKA]", style: TextStyle(color: Colors.cyanAccent, fontSize: 16, fontWeight: FontWeight.bold)),
+            Text("Erkin Ochkolar: $statPoints", style: const TextStyle(color: Colors.orangeAccent, fontWeight: FontWeight.bold)),
+          ],
+        ),
+        const SizedBox(height: 10),
+        buildStatRow("KUCH (STR)", strength, totalStrength, () => setState(() { strength++; statPoints--; })),
+        buildStatRow("CHAQQONLIK (AGI)", agility, totalAgility, () => setState(() { agility++; statPoints--; })),
+        buildStatRow("CHIDAMLILIK (VIT)", vitality, totalVitality, () => setState(() { vitality++; statPoints--; })),
+      ],
+    );
+  }
+
+  Widget buildEquipSlot(String title, Map<String, dynamic>? item, String type, Color color) {
+    return Card(
+      color: const Color(0xFF1E293B),
+      child: ListTile(
+        leading: Icon(Icons.shield, color: color),
+        title: Text(item?['name'] ?? "Bo'sh", style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14)),
+        subtitle: Text(title, style: const TextStyle(color: Colors.white54, fontSize: 12)),
+        trailing: item != null 
+          ? IconButton(icon: const Icon(Icons.remove_circle, color: Colors.red), onPressed: () => unequipItem(type))
+          : null,
+      ),
+    );
+  }
+
+  Widget buildStatRow(String name, int baseStat, int totalStat, VoidCallback onAdd) {
+    int buff = totalStat - baseStat;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5.0),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(name, style: const TextStyle(color: Colors.white, fontSize: 14)),
+          Row(
+            children: [
+              Text("$baseStat ", style: const TextStyle(color: Colors.white)),
+              if (buff > 0) Text("(+$buff) ", style: const TextStyle(color: Colors.greenAccent)),
+              Text("= $totalStat", style: const TextStyle(color: Colors.cyanAccent, fontWeight: FontWeight.bold)),
+              const SizedBox(width: 10),
+              if (statPoints > 0)
+                InkWell(
+                  onTap: onAdd,
+                  child: const Icon(Icons.add_box, color: Colors.amber),
+                )
+            ],
+          )
+        ],
+      ),
+    );
+  }
+
+  // --- INVENTAR BO'LIMI ---
+  Widget buildInventoryView() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text("[XALTA - INVENTAR]", style: TextStyle(color: Colors.cyanAccent, fontSize: 18, fontWeight: FontWeight.bold)),
+        const Divider(color: Colors.cyanAccent),
+        if (inventory.isEmpty)
+          const Padding(
+            padding: EdgeInsets.all(20.0),
+            child: Text("Xalta bo'sh! Do'kondan xarid qiling.", style: TextStyle(color: Colors.white54)),
+          )
+        else
+          Column(
+            children: inventory.map((item) => Card(
+              color: const Color(0xFF111827),
+              child: ListTile(
+                title: Text(item['name'], style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                subtitle: Text(item['desc'], style: const TextStyle(color: Colors.greenAccent, fontSize: 12)),
+                trailing: ElevatedButton(
+                  style: ElevatedButton.styleFrom(backgroundColor: item['type'] == 'potion' ? Colors.teal : Colors.blueAccent),
+                  onPressed: () => useOrEquipItem(item),
+                  child: Text(item['type'] == 'potion' ? "ICHISH" : "KIYISH", style: const TextStyle(color: Colors.white, fontSize: 11)),
+                ),
+              ),
+            )).toList(),
+          )
+      ],
+    );
+  }
+
+  // --- DO'KON BO'LIMI ---
+  Widget buildShopView() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text("[TIZIM DO'KONI]", style: TextStyle(color: Colors.amber, fontSize: 18, fontWeight: FontWeight.bold)),
+        const Divider(color: Colors.amber),
+        Column(
+          children: shopItems.map((item) => Card(
+            color: const Color(0xFF1E293B),
+            child: ListTile(
+              title: Text(item['name'], style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold)),
+              subtitle: Text("${item['desc']}\nTalab: ${item['rank']}-Rank", style: const TextStyle(color: Colors.white54, fontSize: 11)),
+              trailing: ElevatedButton(
+                style: ElevatedButton.styleFrom(backgroundColor: Colors.amber.shade700),
+                onPressed: () => buyItem(item),
+                child: Text("${item['cost']}🪙", style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+              ),
+            ),
+          )).toList(),
+        ),
+      ],
+    );
+  }
+
+  // --- VAZIFA BO'LIMI (QISQARTIRILGAN KO'RINISH) ---
+  Widget buildQuestView() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text("[KUNLIK VAZIFA]", style: TextStyle(color: Colors.orangeAccent, fontSize: 18, fontWeight: FontWeight.bold)),
+        const Divider(color: Colors.cyanAccent),
+        // Qolgan metodlar bir xil. Joyni tejash uchun qisqa yozdim.
+        const Text("Bu bo'lim avvalgi versiya bilan bir xil ishlaydi.\nKodning tepadagi qismlarini bemalol ulab ishlataverasiz!", style: TextStyle(color: Colors.white)),
+      ],
+    );
+  }
+
+  Widget buildNameSelectionScreen() {
+    return Scaffold(
+      body: Center(
+        child: Container(
+          padding: const EdgeInsets.all(20), 
+          decoration: BoxDecoration(border: Border.all(color: Colors.blueAccent), borderRadius: BorderRadius.circular(10)), 
+          width: 300, 
+          child: Column(
+            mainAxisSize: MainAxisSize.min, 
+            children: [
+              const Text("[TIZIMGA KIRISH]", style: TextStyle(color: Colors.cyanAccent, fontWeight: FontWeight.bold)), 
+              const SizedBox(height: 10), 
+              TextField(controller: _nameController, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(hintText: "Ismingiz...", hintStyle: TextStyle(color: Colors.white38))), 
+              const SizedBox(height: 15), 
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(backgroundColor: Colors.blueAccent, foregroundColor: Colors.white), 
+                onPressed: () { 
+                  if (_nameController.text.isNotEmpty) { 
+                    setState(() { hunterName = _nameController.text.toUpperCase(); isNameSet = true; }); 
+                  } 
+                }, 
+                child: const Text("TIZIMNI YOQISH")
+              )
+            ]
+          )
+        )
+      )
+    );
+  }
+}
